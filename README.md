@@ -13,8 +13,9 @@ is logged in [docs/RESULTS.md](docs/RESULTS.md).
 - [x] Game engine with tests
 - [x] Evaluation program (fixed seeds, same games for every version)
 - [x] Baselines: random, corner rule, greedy
-- [ ] n-tuple network + TD(0) training
-- [ ] Expectimax search using the trained network
+- [x] n-tuple network + TD(0) training (small network)
+- [x] Expectimax search using the trained network
+- [ ] Big (4x6) network
 - [ ] Demo on play2048.co
 
 ## Build and run

@@ -1,0 +1,102 @@
+// search.hpp - expectimax search on top of the trained network.
+//
+// The network player scores each move as: points now + V(afterstate).
+// The search player looks further: after each of its moves it considers every
+// tile the game could add (each empty cell, a 2 with p = 0.9 or a 4 with
+// p = 0.1, divided by the number of empty cells), finds its best next move
+// for each, and averages the results weighted by their probability.
+//   "max"      = on our turn, take the best move
+//   "expected" = on the game's turn, take the probability-weighted average
+//
+// depth = how many of our moves it looks at:
+//   1 -> same as the network player
+//   2 -> this move, every possible tile, our next move
+//   3 -> one more round, ...
+// A branch whose probability falls below `cutoff` (default 0.01%) is not
+// explored further: the network's value is used there instead.
+#pragma once
+#include <unordered_map>
+
+#include "board.hpp"
+#include "ntuple.hpp"
+#include "policies.hpp"
+
+namespace g2048 {
+
+class ExpectimaxPolicy : public Policy {
+public:
+    ExpectimaxPolicy(const NTupleNetwork& net, int depth, double cutoff)
+        : net_(net), depth_(depth < 1 ? 1 : depth), cutoff_(cutoff) {}
+
+    int choose(Board b) override {
+        cache_.clear();  // the memory of scored boards is kept for one decision only
+        int best = -1;
+        double best_total = 0.0;
+        for (int d = 0; d < NUM_MOVES; ++d) {
+            uint32_t points = 0;
+            const Board after = move(b, d, points);
+            if (after == b) continue;
+            const double total = points + chance_value(after, depth_ - 1, 1.0);
+            if (best == -1 || total > best_total) {
+                best = d;
+                best_total = total;
+            }
+        }
+        return best;
+    }
+
+    uint64_t boards_scored() const { return boards_scored_; }
+
+private:
+    // Value of an afterstate: the game adds a random tile, then we play.
+    double chance_value(Board after, int moves_left, double prob) {
+        if (moves_left == 0 || prob < cutoff_) {
+            ++boards_scored_;
+            return net_.value(after);
+        }
+        const auto key = after;
+        if (auto it = cache_.find(key); it != cache_.end() && it->second.moves_left >= moves_left)
+            return it->second.value;
+
+        const int empty = count_empty(after);
+        double sum = 0.0;
+        for (int i = 0; i < 16; ++i) {
+            if (get_cell(after, i) != 0) continue;
+            const double p2 = 0.9 / empty, p4 = 0.1 / empty;
+            sum += p2 * max_value(set_cell(after, i, 1), moves_left, prob * p2);
+            sum += p4 * max_value(set_cell(after, i, 2), moves_left, prob * p4);
+        }
+        cache_[key] = {moves_left, sum};
+        return sum;
+    }
+
+    // Value of a board on our turn: our best move (0 if the game is over).
+    double max_value(Board b, int moves_left, double prob) {
+        double best = 0.0;
+        bool any = false;
+        for (int d = 0; d < NUM_MOVES; ++d) {
+            uint32_t points = 0;
+            const Board after = move(b, d, points);
+            if (after == b) continue;
+            const double v = points + chance_value(after, moves_left - 1, prob);
+            if (!any || v > best) {
+                best = v;
+                any = true;
+            }
+        }
+        return best;
+    }
+
+    struct Entry {
+        int moves_left;
+        double value;
+    };
+
+    const NTupleNetwork& net_;
+    int depth_;
+    double cutoff_;
+    std::unordered_map<Board, Entry> cache_;
+    uint64_t boards_scored_ = 0;
+};
+
+}  // namespace g2048

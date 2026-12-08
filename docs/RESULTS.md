@@ -9,6 +9,9 @@ that tile appeared. 100 games on seeds 0-99 unless stated otherwise.
 | 2026-12-07 | corner | Down > left > right > up | 2,762 | 2,626 | 54% | 4% | 0% | 0% | 0% | |
 | 2026-12-07 | greedy | Most merge points now | 2,961 | 2,632 | 52% | 14% | 0% | 0% | 0% | 10,000 games (seeds 1000-10999): mean 3,016, 512 in 12% |
 | 2026-12-08 | small | Network alone, 100k games at learning rate 0.1 (2 min) | 42,563 | 36,032 | 100% | 98% | 96% | 80% | 43% | weights/small.bin |
+| 2026-12-08 | small_lr001 | Network alone, then 100k more games at learning rate 0.01 (3 min) | 53,979 | 60,244 | 100% | 100% | 99% | 92% | 63% | weights/small_lr001.bin |
+| 2026-12-08 | small_lr001 | Search, 2 moves ahead, cutoff 0.01% | 87,642 | 79,142 | 100% | 100% | 100% | 100% | 96% | 8192: 24%. 3 s |
+| 2026-12-08 | small_lr001 | Search, 3 moves ahead, cutoff 0.01% | 116,131 | 121,090 | 100% | 100% | 100% | 100% | 100% | 8192: 53%, 16384: 3%. 77 s on 2 threads |
 
 For reference, the first DQN in the reference write-up averaged 914, below a
 random player; its masked version (2,507) was still below the corner rule.

@@ -19,8 +19,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   endif()
 endif()
 
+find_package(Threads REQUIRED)
+
 add_executable(evaluate src/evaluate.cpp)
 target_include_directories(evaluate PRIVATE src)
+target_link_libraries(evaluate PRIVATE Threads::Threads)
 
 add_executable(train src/train.cpp)
 target_include_directories(train PRIVATE src)
