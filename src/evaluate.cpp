@@ -3,6 +3,7 @@
 // Usage:
 //   ./build/evaluate --policy corner                 # 100 games, seeds 0-99
 //   ./build/evaluate --policy greedy --games 1000 --seed 1000 --csv results/greedy.csv
+//   ./build/evaluate --policy network --weights weights/small.bin
 //
 // Game g uses seed (--seed + g), so every policy is tested on the same games,
 // as in the appendix's method: seeds 0-99 for development, 1000+ for final checks.
@@ -29,10 +30,12 @@ struct Result {
     bool cut_off;
 };
 
-std::unique_ptr<Policy> make_policy(const std::string& name, uint64_t seed) {
+// `net` is only used by the network player (loaded once, shared by all games).
+std::unique_ptr<Policy> make_policy(const std::string& name, uint64_t seed, const NTupleNetwork* net) {
     if (name == "random") return std::make_unique<RandomPolicy>(seed);
     if (name == "corner") return std::make_unique<CornerPolicy>();
     if (name == "greedy") return std::make_unique<GreedyPolicy>();
+    if (name == "network" && net) return std::make_unique<NetworkPolicy>(*net);
     return nullptr;
 }
 
@@ -49,13 +52,14 @@ double median(std::vector<uint64_t> v) {
 }
 
 void usage() {
-    std::puts("usage: evaluate --policy random|corner|greedy [--games N] [--seed S] [--csv FILE]");
+    std::puts("usage: evaluate --policy random|corner|greedy [--games N] [--seed S] [--csv FILE]\n"
+              "       evaluate --policy network --weights FILE [--games N] [--seed S] [--csv FILE]");
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string policy_name, csv_path;
+    std::string policy_name, csv_path, weights_path;
     uint64_t games = 100, first_seed = 0;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -64,9 +68,19 @@ int main(int argc, char** argv) {
         else if (a == "--games" && has_value) games = std::stoull(argv[++i]);
         else if (a == "--seed" && has_value) first_seed = std::stoull(argv[++i]);
         else if (a == "--csv" && has_value) csv_path = argv[++i];
+        else if (a == "--weights" && has_value) weights_path = argv[++i];
         else { usage(); return 2; }
     }
-    if (!make_policy(policy_name, 0) || games == 0) { usage(); return 2; }
+    std::unique_ptr<NTupleNetwork> net;
+    if (!weights_path.empty()) {
+        try {
+            net = std::make_unique<NTupleNetwork>(NTupleNetwork::load(weights_path));
+        } catch (const std::exception& e) {
+            std::printf("Could not load the network: %s\n", e.what());
+            return 1;
+        }
+    }
+    if (!make_policy(policy_name, 0, net.get()) || games == 0) { usage(); return 2; }
 
     std::vector<Result> results;
     results.reserve(games);
@@ -74,7 +88,7 @@ int main(int argc, char** argv) {
     for (uint64_t g = 0; g < games; ++g) {
         const uint64_t seed = first_seed + g;
         Game game(seed);
-        auto policy = make_policy(policy_name, seed);
+        auto policy = make_policy(policy_name, seed, net.get());
         bool cut_off = false;
         while (!game.over()) {
             if (game.moves >= MOVE_CAP) { cut_off = true; break; }
@@ -96,7 +110,8 @@ int main(int argc, char** argv) {
     for (uint64_t s : scores) mean_score += static_cast<double>(s);
     mean_score /= static_cast<double>(games);
 
-    std::printf("Policy: %s   Games: %llu (seeds %llu-%llu)\n", policy_name.c_str(),
+    const std::string label = policy_name == "network" ? policy_name + " (" + weights_path + ")" : policy_name;
+    std::printf("Policy: %s   Games: %llu (seeds %llu-%llu)\n", label.c_str(),
                 static_cast<unsigned long long>(games), static_cast<unsigned long long>(first_seed),
                 static_cast<unsigned long long>(first_seed + games - 1));
     std::printf("Score:  mean %s   median %s   min %s   max %s\n",

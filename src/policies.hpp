@@ -6,10 +6,14 @@
 //            bottom-left corner; "up" only when nothing else is valid).
 //   greedy : the valid move with the most merge points now; ties go to the
 //            corner preference.
+// And the first learned player:
+//   network: the valid move with the most (merge points now + the trained
+//            network's value of the resulting afterstate). Same rule as in training.
 #pragma once
 #include <string>
 
 #include "board.hpp"
+#include "ntuple.hpp"
 
 namespace g2048 {
 
@@ -62,6 +66,29 @@ public:
         }
         return best;
     }
+};
+
+class NetworkPolicy : public Policy {
+public:
+    explicit NetworkPolicy(const NTupleNetwork& net) : net_(net) {}
+    int choose(Board b) override {
+        int best = -1;
+        float best_total = 0.0f;
+        for (int d = 0; d < NUM_MOVES; ++d) {
+            uint32_t points = 0;
+            const Board after = move(b, d, points);
+            if (after == b) continue;
+            const float total = static_cast<float>(points) + net_.value(after);
+            if (best == -1 || total > best_total) {
+                best = d;
+                best_total = total;
+            }
+        }
+        return best;
+    }
+
+private:
+    const NTupleNetwork& net_;
 };
 
 }  // namespace g2048
