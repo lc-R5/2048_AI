@@ -22,6 +22,9 @@ endif()
 add_executable(evaluate src/evaluate.cpp)
 target_include_directories(evaluate PRIVATE src)
 
+add_executable(train src/train.cpp)
+target_include_directories(train PRIVATE src)
+
 add_executable(test_board tests/test_board.cpp)
 target_include_directories(test_board PRIVATE src)
 
