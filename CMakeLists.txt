@@ -25,5 +25,9 @@ target_include_directories(evaluate PRIVATE src)
 add_executable(test_board tests/test_board.cpp)
 target_include_directories(test_board PRIVATE src)
 
+add_executable(test_ntuple tests/test_ntuple.cpp)
+target_include_directories(test_ntuple PRIVATE src)
+
 enable_testing()
 add_test(NAME engine COMMAND test_board)
+add_test(NAME ntuple COMMAND test_ntuple)
