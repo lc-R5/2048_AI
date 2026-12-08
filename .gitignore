@@ -1,0 +1,15 @@
+# Build output
+build/
+
+# Trained networks are hundreds of MB: keep them out of git
+weights/
+*.bin
+*.w
+
+# Per-game result files (regenerate with ./build/evaluate)
+results/*
+!results/.gitkeep
+
+# Editors
+.vscode/
+.idea/

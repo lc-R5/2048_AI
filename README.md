@@ -1,0 +1,50 @@
+# 2048 AI
+
+An agent for [2048](https://play2048.co/) that aims past the 4096 tile, trained by
+reinforcement learning from scratch (no recorded games).
+
+Plan: a fast C++ game engine, an n-tuple network trained with TD learning on
+afterstates, and an expectimax search that uses the network when playing.
+The reasons are in [docs/DECISIONS.md](docs/DECISIONS.md), and every evaluation
+is logged in [docs/RESULTS.md](docs/RESULTS.md).
+
+## Roadmap
+
+- [x] Game engine with tests
+- [x] Evaluation program (fixed seeds, same games for every version)
+- [x] Baselines: random, corner rule, greedy
+- [ ] n-tuple network + TD(0) training
+- [ ] Expectimax search using the trained network
+- [ ] Demo on play2048.co
+
+## Build and run
+
+Needs g++ 10 or newer and CMake 3.16 or newer (`sudo apt install build-essential cmake`).
+
+```bash
+cmake -S . -B build
+cmake --build build -j
+./build/test_board                      # engine tests, must end with "0 failures"
+./build/evaluate --policy corner        # 100 games on seeds 0-99
+./build/evaluate --policy greedy --games 1000 --seed 1000 --csv results/greedy.csv
+```
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/board.hpp` | The game: 64-bit board, moves, random tiles, rules |
+| `src/rng.hpp` | Random numbers that give the same games on every computer |
+| `src/policies.hpp` | Baseline players |
+| `src/evaluate.cpp` | Plays N fixed-seed games and reports the results |
+| `tests/test_board.cpp` | Checks the engine against a slow reference version |
+| `docs/` | Design decisions and results log |
+| `results/` | Per-game CSV files (not committed) |
+
+## Baselines (seeds 0-99)
+
+| Player | Mean score | Median | Reaches 256 | Reaches 512 |
+|---|---|---|---|---|
+| Random | 1,070 | 880 | 12% | 0% |
+| Corner rule | 2,762 | 2,626 | 54% | 4% |
+| Greedy | 2,961 | 2,632 | 52% | 14% |
