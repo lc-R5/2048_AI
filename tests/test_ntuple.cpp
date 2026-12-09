@@ -128,12 +128,54 @@ static void test_save_and_load() {
     std::remove(path.c_str());
 }
 
+static void test_tc() {
+    NTupleNetwork net = NTupleNetwork::small();
+    net.enable_tc();
+    Rng rng(6);
+    const Board b = all_different_board(rng);
+    // First change: every weight's rate is 1, so the value moves by the full change.
+    net.update_tc(b, 100.0f);
+    CHECK(close(net.value(b), 100.0f));
+    // Second change, opposite sign: rates are still |E|/A = 1.
+    net.update_tc(b, -100.0f);
+    CHECK(close(net.value(b), 0.0f));
+    // Now E = 0 for these weights: the rate is 0 and nothing moves (settled).
+    net.update_tc(b, 50.0f);
+    CHECK(close(net.value(b), 0.0f));
+    // A board whose weights always move the same way keeps learning at rate 1.
+    const Board c = all_different_board(rng);
+    for (int k = 0; k < 5; ++k) net.update_tc(c, 10.0f);
+    CHECK(close(net.value(c), 50.0f));
+
+    // The TC history survives saving and loading.
+    const std::string path = "test_ntuple_tc_tmp.bin";
+    net.save(path);
+    net.save_tc(path + ".tc");
+    NTupleNetwork copy = NTupleNetwork::load(path);
+    copy.load_tc(path + ".tc");
+    for (int k = 0; k < 2000; ++k) {
+        const Board x = random_board(rng);
+        const float delta = static_cast<float>(rng.below(200)) - 100.0f;
+        net.update_tc(x, delta);
+        copy.update_tc(x, delta);
+        CHECK(copy.value(x) == net.value(x));
+    }
+    // A TC file from a different network size is refused.
+    NTupleNetwork big = NTupleNetwork::big();
+    bool refused = false;
+    try { big.load_tc(path + ".tc"); } catch (const std::exception&) { refused = true; }
+    CHECK(refused);
+    std::remove(path.c_str());
+    std::remove((path + ".tc").c_str());
+}
+
 int main() {
     test_sizes();
     test_new_network_scores_zero();
     test_update_moves_value_by_delta();
     test_symmetry();
     test_save_and_load();
+    test_tc();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

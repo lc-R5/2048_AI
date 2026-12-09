@@ -27,6 +27,7 @@ reaching 8192 in ~82% of training games).
 
 For reference, the first DQN in the reference write-up averaged 914, below a
 random player; its masked version (2,507) was still below the corner rule.
+| 2026-12-09 | big | Search, 3 moves ahead, +1 move at <= 3 empty cells, tile downgrading from 16384 | 255,670 | 281,322 | 100% | 100% | 100% | 100% | 100% | 8192: 99%, 16384: 60%, 32768: 0%. No real change vs. without downgrading (251,801, 60%). 617 s on 8 threads |
 
 ## Diagnosis: how the big network's games end
 
@@ -45,20 +46,41 @@ point is not only the very late game. At death the largest tile is in a corner i
 19 games, but that may be a result of the board breaking down rather than its cause.
 The training log does not track 16384, so we do not know how often training games see it.
 
-## Experiment: tile downgrading (rejected)
+## Experiment: tile downgrading (no gain)
 
-Idea: when a board holds a tile the network rarely saw in training, score a copy with
-every tile halved instead (`--downgrade N`, off by default). Tested on the small network,
-whose training games rarely reached 8192, the same situation as the big network with 16384.
-Search 2 moves ahead, seeds 0-99:
+Idea: the network rarely saw boards with very large tiles in training, so score them as
+an earlier-stage board it knows better. `--downgrade N` (off by default): when the largest
+tile is 2^N or more, find the smallest value from 2048 upward that is missing from the
+board, and move every tile above it down one step. This keeps the same merges and moves
+possible (checked by `tests/test_search.cpp`).
 
-| Setting | Mean | 8192 | Moves survived after making 8192 (median) |
+A first draft halved every tile instead, which makes 2s and 4s equal. On the small network
+(search 2 moves ahead) it played worse (mean 82,643-83,224 vs 87,642); it was replaced.
+
+Gap version, seeds 0-99:
+
+| Network, search | Setting | Mean | Largest milestone |
 |---|---|---|---|
-| No downgrading | 87,642 | 24% | 1,821 |
-| Downgrade from 8192, score x2 | 82,643 | 24% | 846 |
-| Downgrade from 8192, score x1 | 83,224 | 24% | 1,011 |
-| Downgrade from 4096, score x2 | 60,133 | 1% | (1 game) |
+| Small, 2 moves ahead | none | 87,642 | 8192: 24% |
+| Small, 2 moves ahead | from 8192 | 88,751 | 8192: 24% |
+| Small, 2 moves ahead | from 4096 | 82,150 | 8192: 14% |
+| Big, 3 moves + 1 at <= 3 empty | none | 251,801 | 16384: 60% |
+| Big, 3 moves + 1 at <= 3 empty | from 16384 | 255,670 | 16384: 60% |
 
-Every version plays worse once it kicks in. A likely reason: halving merges 2s and 4s into
-the same value, so the network sees merges that do not exist. Not tested on the big network.
-The option stays in the code only so this result can be reproduced.
+No real gain: scoring late boards as if they were earlier ones is not what is missing.
+The option stays in the code so the result can be reproduced.
+
+## Experiment: temporal coherence (TC) learning, small network
+
+`train --tc`: every weight adapts its own learning rate (|sum of changes| / sum of sizes),
+instead of the manual 0.1 -> 0.01 schedule. Both trained for 200,000 games in total. Seeds 0-99:
+
+| Small network | Network alone: mean | 4096 | Search 2 moves: mean | 8192 |
+|---|---|---|---|---|
+| 100k games at 0.1, then 100k at 0.01 | 53,979 | 63% | 87,642 | 24% |
+| 200k games with TC (alpha 1.0) | 47,187 | 54% | 83,542 | 24% |
+
+TC learns faster early (training mean 48,782 after 100k games, against about 41,000 at
+0.1) but levels off at the same place (training mean about 50,400). The small network's
+limit is its size, not its learning rate, so this does not settle whether TC helps the
+big network, whose late-game patterns are rarely seen and could keep a high rate.

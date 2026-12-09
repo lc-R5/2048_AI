@@ -15,8 +15,17 @@
 //   update(board, delta) = spread delta equally over those same weights, so
 //                          value(board) moves by delta (exactly, when all the
 //                          lookups pick different weights)
+//
+// Temporal coherence (TC) learning, optional (enable_tc()): every weight gets
+// its own learning rate, worked out from its history of changes:
+//   E = sum of its changes, A = sum of their sizes, rate = |E| / A (1 at first).
+// Changes that keep the same sign (still learning) keep the rate near 1;
+// changes that go up and down (settled, only noise) bring it toward 0.
+// E and A triple the memory while training; they are saved in a
+// separate file (<network>.tc) so training can be continued.
 #pragma once
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -82,6 +91,56 @@ public:
         for (const Lookup& l : lookups_) tables_[static_cast<size_t>(l.table)][index(b, l)] += share;
     }
 
+    bool tc_enabled() const { return !tc_e_.empty(); }
+
+    void enable_tc() {
+        if (tc_enabled()) return;
+        for (const auto& t : tables_) {
+            tc_e_.emplace_back(t.size(), 0.0f);
+            tc_a_.emplace_back(t.size(), 0.0f);
+        }
+    }
+
+    // Like update(), but each weight moves by (its own rate) x (its share of delta).
+    void update_tc(Board b, float delta) {
+        const float share = delta / static_cast<float>(lookups_.size());
+        const float size = std::fabs(share);
+        for (const Lookup& l : lookups_) {
+            const size_t t = static_cast<size_t>(l.table), i = index(b, l);
+            float& e = tc_e_[t][i];
+            float& a = tc_a_[t][i];
+            const float rate = a > 0.0f ? std::fabs(e) / a : 1.0f;
+            tables_[t][i] += rate * share;
+            e += share;
+            a += size;
+        }
+    }
+
+    // The TC history (E and A of every weight), for continuing a training run.
+    void save_tc(const std::string& path) const {
+        std::ofstream f(path, std::ios::binary);
+        if (!f) throw std::runtime_error("cannot write " + path);
+        f.write(TC_MAGIC, 8);
+        for (const auto* arrays : {&tc_e_, &tc_a_})
+            for (const auto& t : *arrays)
+                f.write(reinterpret_cast<const char*>(t.data()), static_cast<std::streamsize>(t.size() * sizeof(float)));
+        if (!f) throw std::runtime_error("error while writing " + path);
+    }
+
+    void load_tc(const std::string& path) {
+        std::ifstream f(path, std::ios::binary);
+        if (!f) throw std::runtime_error("cannot open " + path);
+        char magic[8];
+        f.read(magic, 8);
+        if (!f || std::memcmp(magic, TC_MAGIC, 8) != 0) throw std::runtime_error(path + " is not a TC file");
+        enable_tc();
+        for (auto* arrays : {&tc_e_, &tc_a_})
+            for (auto& t : *arrays)
+                f.read(reinterpret_cast<char*>(t.data()), static_cast<std::streamsize>(t.size() * sizeof(float)));
+        if (!f || f.peek() != std::char_traits<char>::eof())
+            throw std::runtime_error(path + ": file size does not match the network");
+    }
+
     size_t num_tables() const { return tables_.size(); }
     size_t num_lookups() const { return lookups_.size(); }
     size_t num_weights() const {
@@ -138,6 +197,7 @@ private:
     };
 
     static constexpr char MAGIC[9] = "NT2048v1";
+    static constexpr char TC_MAGIC[9] = "NT2048tc";
 
     // Where cell `cell` goes under symmetry `sym` (0..7): mirror left-right if
     // bit 2 is set, then rotate 90 degrees clockwise (sym & 3) times.
@@ -170,6 +230,7 @@ private:
 
     std::vector<Shape> shapes_;
     std::vector<std::vector<float>> tables_;
+    std::vector<std::vector<float>> tc_e_, tc_a_;  // TC history; empty when TC is off
     std::vector<Lookup> lookups_;
 };
 

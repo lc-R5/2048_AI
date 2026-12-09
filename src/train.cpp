@@ -3,6 +3,7 @@
 // Examples:
 //   ./build/train --network small --games 100000 --save weights/small.bin
 //   ./build/train --load weights/small.bin --alpha 0.01 --seed 2000000 --save weights/small.bin
+//   ./build/train --network small --tc --games 200000 --save weights/small_tc.bin
 //
 // How a game teaches the network (TD(0) on afterstates, Szubert & Jaskowski 2014):
 //   1. On each board, try every valid move: it gives an afterstate A (the board
@@ -16,6 +17,8 @@
 //   3. When no move is left, the last afterstate's target is 0: no more points.
 // No recorded games and no random exploration: the random tiles already make
 // every game different.
+// With --tc, each weight also scales its change by its own TC rate (see
+// ntuple.hpp); alpha then defaults to 1.0.
 #include <algorithm>
 #include <chrono>
 #include <csignal>
@@ -33,7 +36,9 @@ namespace {
 volatile std::sig_atomic_t g_stop = 0;
 void on_ctrl_c(int) { g_stop = 1; }
 
-constexpr uint32_t SHOWN_TILES[] = {512, 1024, 2048, 4096, 8192};
+constexpr uint32_t SHOWN_TILES[] = {512, 1024, 2048, 4096, 8192, 16384, 32768};
+constexpr size_t TILES_BEFORE_SECONDS = 5;  // CSV: 16384 and 32768 come after "seconds",
+                                            // so logs written before they existed still line up
 
 struct Options {
     std::string network = "small";
@@ -44,7 +49,8 @@ struct Options {
     uint64_t first_seed = 1000000;  // far from the evaluation seeds (0-99, 1000+)
     uint64_t report_every = 1000;
     uint64_t save_every = 10000;
-    float alpha = 0.1f;
+    float alpha = -1.0f;  // -1 = default: 0.1, or 1.0 with --tc
+    bool tc = false;
 };
 
 struct GameResult {
@@ -54,7 +60,7 @@ struct GameResult {
 };
 
 // Plays one game with the current network, updating it after every move.
-GameResult train_one_game(NTupleNetwork& net, uint64_t seed, float alpha) {
+GameResult train_one_game(NTupleNetwork& net, uint64_t seed, float alpha, bool tc) {
     Game game(seed);
     Board previous = 0;
     bool has_previous = false;
@@ -81,7 +87,9 @@ GameResult train_one_game(NTupleNetwork& net, uint64_t seed, float alpha) {
         // 2-3. Move the previous afterstate's value toward what actually followed.
         if (has_previous) {
             const float target = (best == -1) ? 0.0f : static_cast<float>(best_points) + best_value;
-            net.update(previous, alpha * (target - net.value(previous)));
+            const float change = alpha * (target - net.value(previous));
+            if (tc) net.update_tc(previous, change);
+            else net.update(previous, change);
         }
         if (best == -1) break;  // game over
         previous = best_after;
@@ -126,17 +134,22 @@ void save_network(const NTupleNetwork& net, const std::string& path) {
     const std::string tmp = path + ".tmp";
     net.save(tmp);
     std::filesystem::rename(tmp, path);
+    if (net.tc_enabled()) {  // the TC history goes next to the network: <path>.tc
+        net.save_tc(tmp);
+        std::filesystem::rename(tmp, path + ".tc");
+    }
 }
 
 void usage() {
     std::puts(
-        "usage: train [--network small|big] [--load FILE] --save FILE [--games N] [--alpha A]\n"
+        "usage: train [--network small|big] [--load FILE] --save FILE [--games N] [--alpha A] [--tc]\n"
         "             [--seed S] [--report N] [--save-every N] [--log FILE]\n"
         "  --network     which network to create (ignored with --load)        default small\n"
         "  --load        continue training a saved network\n"
         "  --save        where to save the network (also during training)\n"
         "  --games       number of training games                              default 100000\n"
-        "  --alpha       learning rate                                         default 0.1\n"
+        "  --alpha       learning rate                          default 0.1 (1.0 with --tc)\n"
+        "  --tc          temporal coherence: each weight adapts its own learning rate\n"
         "  --seed        seed of the first training game       default 1000000 (+ games already logged)\n"
         "  --report      games per progress line                               default 1000\n"
         "  --save-every  games between saves                                   default 10000\n"
@@ -150,6 +163,7 @@ int main(int argc, char** argv) {
     bool seed_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
+        if (a == "--tc") { o.tc = true; continue; }
         if (i + 1 >= argc) { usage(); return 2; }
         const std::string v = argv[++i];
         if (a == "--network") o.network = v;
@@ -167,7 +181,18 @@ int main(int argc, char** argv) {
     if (o.log_path.empty())
         o.log_path = "results/" + std::filesystem::path(o.save_path).stem().string() + "_training.csv";
 
+    if (o.alpha < 0) o.alpha = o.tc ? 1.0f : 0.1f;
     NTupleNetwork net = o.load_path.empty() ? NTupleNetwork::by_name(o.network) : NTupleNetwork::load(o.load_path);
+    if (o.tc) {
+        const std::string tc_file = o.load_path + ".tc";
+        if (!o.load_path.empty() && std::filesystem::exists(tc_file)) {
+            net.load_tc(tc_file);
+            std::printf("TC history loaded from %s\n", tc_file.c_str());
+        } else {
+            net.enable_tc();
+            if (!o.load_path.empty()) std::printf("No %s: TC starts from scratch on a trained network\n", tc_file.c_str());
+        }
+    }
 
     // When continuing a saved network, its progress log is extended (so one file
     // holds the whole learning curve), the game count goes on from where it
@@ -182,7 +207,7 @@ int main(int argc, char** argv) {
                 o.load_path.empty() ? ("a new " + o.network + " network").c_str() : o.load_path.c_str(),
                 net.num_tables(), net.num_lookups(), with_commas(net.num_weights()).c_str());
     if (offset) std::printf("Continuing after %s games already in the log\n", with_commas(offset).c_str());
-    std::printf("Learning rate %g | %s games | seeds %s to %s\n", static_cast<double>(o.alpha),
+    std::printf("%sLearning rate %g | %s games | seeds %s to %s\n", o.tc ? "TC on | " : "", static_cast<double>(o.alpha),
                 with_commas(o.games).c_str(), with_commas(o.first_seed).c_str(),
                 with_commas(o.first_seed + o.games - 1).c_str());
     std::printf("Saving to %s every %s games | progress log: %s\n", o.save_path.c_str(),
@@ -191,10 +216,12 @@ int main(int argc, char** argv) {
 
     FILE* log = std::fopen(o.log_path.c_str(), append ? "a" : "w");
     if (!log) { std::printf("Cannot write %s\n", o.log_path.c_str()); return 1; }
-    if (!append) std::fprintf(log, "games,alpha,mean_score,reach_512,reach_1024,reach_2048,reach_4096,reach_8192,seconds\n");
+    if (!append)
+        std::fprintf(log, "games,alpha,mean_score,reach_512,reach_1024,reach_2048,reach_4096,reach_8192,seconds,"
+                          "reach_16384,reach_32768\n");
 
     std::signal(SIGINT, on_ctrl_c);
-    std::printf("     games | mean score |   512   1024   2048   4096   8192 |     time | moves/s\n");
+    std::printf("     games | mean score |   512   1024   2048   4096   8192  16384  32768 |     time | moves/s\n");
 
     const auto start = std::chrono::steady_clock::now();
     auto window_start = start;
@@ -202,7 +229,7 @@ int main(int argc, char** argv) {
     uint64_t window_reach[std::size(SHOWN_TILES)] = {};
 
     for (uint64_t g = 0; g < o.games && !g_stop; ++g) {
-        const GameResult r = train_one_game(net, o.first_seed + g, o.alpha);
+        const GameResult r = train_one_game(net, o.first_seed + g, o.alpha, o.tc);
         ++played;
         ++window_games;
         window_score += r.score;
@@ -219,14 +246,17 @@ int main(int argc, char** argv) {
                         with_commas(static_cast<uint64_t>(mean + 0.5)).c_str());
             std::fprintf(log, "%llu,%g,%.1f", static_cast<unsigned long long>(offset + played),
                          static_cast<double>(o.alpha), mean);
+            double shares[std::size(SHOWN_TILES)];
             for (size_t t = 0; t < std::size(SHOWN_TILES); ++t) {
-                const double share = 100.0 * static_cast<double>(window_reach[t]) / static_cast<double>(window_games);
-                std::printf(" %5.0f%%", share);
-                std::fprintf(log, ",%.1f", share);
+                shares[t] = 100.0 * static_cast<double>(window_reach[t]) / static_cast<double>(window_games);
+                std::printf(" %5.0f%%", shares[t]);
             }
             std::printf(" | %8s | %s\n", clock_time(total_s).c_str(),
                         with_commas(static_cast<uint64_t>(static_cast<double>(window_moves) / std::max(window_s, 1e-9))).c_str());
-            std::fprintf(log, ",%.1f\n", total_s);
+            for (size_t t = 0; t < TILES_BEFORE_SECONDS; ++t) std::fprintf(log, ",%.1f", shares[t]);
+            std::fprintf(log, ",%.1f", total_s);
+            for (size_t t = TILES_BEFORE_SECONDS; t < std::size(SHOWN_TILES); ++t) std::fprintf(log, ",%.1f", shares[t]);
+            std::fprintf(log, "\n");
             std::fflush(stdout);
             std::fflush(log);
             window_games = window_score = window_moves = 0;
