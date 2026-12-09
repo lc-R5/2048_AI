@@ -18,6 +18,7 @@ that tile appeared. 100 games on seeds 0-99 unless stated otherwise.
 | 2026-12-09 | big | Same, **1,000 unseen games (seeds 1000-1999)** | 236,225 | 246,202 | 100% | 100% | 100% | 100% | 99.9% | 8192: 98%, 16384: 51%. One game ended at 4,172 points. 21 min on 8 threads |
 | 2026-12-09 | big | Search, 3 moves ahead, +1 move at <= 2 empty cells | 243,476 | 266,466 | 100% | 100% | 100% | 100% | 100% | 8192: 99%, 16384: 54%. 288 s on 8 threads |
 | 2026-12-09 | big | Search, 3 moves ahead, +1 move at <= 3 empty cells | 251,801 | 285,928 | 100% | 100% | 100% | 100% | 100% | 8192: 99%, 16384: 60%. 651 s on 8 threads |
+| 2026-12-09 | big | Same, **1,000 unseen games (seeds 1000-1999)** | 256,041 | 286,564 | 100% | 100% | 100% | 100% | 100% | 8192: 99%, 16384: 62%, 32768: 0%. Max 387,448. 101 min on 8 threads |
 
 Big network training: 1,000,000 games at learning rate 0.1 (about 2 h 10 min; training-game mean
 16,129 after 10k games, 66,691 after 110k, 125,537 after 910k, still rising slowly), then 300,000
