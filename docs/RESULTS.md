@@ -44,3 +44,21 @@ Reading: 4 in 10 games die at the 8192 stage, just before making 16384, so the w
 point is not only the very late game. At death the largest tile is in a corner in only
 19 games, but that may be a result of the board breaking down rather than its cause.
 The training log does not track 16384, so we do not know how often training games see it.
+
+## Experiment: tile downgrading (rejected)
+
+Idea: when a board holds a tile the network rarely saw in training, score a copy with
+every tile halved instead (`--downgrade N`, off by default). Tested on the small network,
+whose training games rarely reached 8192, the same situation as the big network with 16384.
+Search 2 moves ahead, seeds 0-99:
+
+| Setting | Mean | 8192 | Moves survived after making 8192 (median) |
+|---|---|---|---|
+| No downgrading | 87,642 | 24% | 1,821 |
+| Downgrade from 8192, score x2 | 82,643 | 24% | 846 |
+| Downgrade from 8192, score x1 | 83,224 | 24% | 1,011 |
+| Downgrade from 4096, score x2 | 60,133 | 1% | (1 game) |
+
+Every version plays worse once it kicks in. A likely reason: halving merges 2s and 4s into
+the same value, so the network sees merges that do not exist. Not tested on the big network.
+The option stays in the code only so this result can be reproduced.

@@ -17,6 +17,13 @@
 // Crowded boards: when the board has `deep_empty` or fewer empty cells, the
 // search looks one move further. Such boards are the dangerous ones, and with
 // few empty cells there are few possible tiles, so the extra move is cheap.
+// Tile downgrading (optional): the network has rarely seen boards with very
+// large tiles. When a board scored by the network holds a tile of exponent
+// `downgrade_from` or more (14 = 16384) and some value from 2048 up to its
+// largest tile is missing (a "gap"), every tile above the gap moves down one
+// step before the network scores it. Example: 16384 4096 2048 with no 8192:
+// the gap is 8192, so the 16384 is scored as an 8192. Because the gap's value is absent, no two tiles
+// become equal or stop being equal, so the same merges and moves stay possible.
 #pragma once
 #include <unordered_map>
 
@@ -28,8 +35,27 @@ namespace g2048 {
 
 class ExpectimaxPolicy : public Policy {
 public:
-    ExpectimaxPolicy(const NTupleNetwork& net, int depth, double cutoff, int deep_empty = -1)
-        : net_(net), depth_(depth < 1 ? 1 : depth), cutoff_(cutoff), deep_empty_(deep_empty) {}
+    ExpectimaxPolicy(const NTupleNetwork& net, int depth, double cutoff, int deep_empty = -1,
+                     int downgrade_from = -1)
+        : net_(net), depth_(depth < 1 ? 1 : depth), cutoff_(cutoff), deep_empty_(deep_empty),
+          downgrade_from_(downgrade_from) {}
+
+    // Smallest missing exponent from 11 (2048) up to the largest tile; every
+    // tile above it moves down one step. Unchanged if there is no such gap.
+    static Board downgrade(Board b) {
+        const int top = max_exponent(b);
+        int present = 0;
+        for (int i = 0; i < 16; ++i) present |= 1 << get_cell(b, i);
+        int gap = -1;
+        for (int e = 11; e < top; ++e)
+            if (!(present & (1 << e))) { gap = e; break; }
+        if (gap < 0) return b;
+        for (int i = 0; i < 16; ++i) {
+            const int e = get_cell(b, i);
+            if (e > gap) b = set_cell(b, i, e - 1);
+        }
+        return b;
+    }
 
     int choose(Board b) override {
         cache_.clear();  // the memory of scored boards is kept for one decision only
@@ -56,7 +82,7 @@ private:
     double chance_value(Board after, int moves_left, double prob) {
         if (moves_left == 0 || prob < cutoff_) {
             ++boards_scored_;
-            return net_.value(after);
+            return leaf_value(after);
         }
         const auto key = after;
         if (auto it = cache_.find(key); it != cache_.end() && it->second.moves_left >= moves_left)
@@ -72,6 +98,12 @@ private:
         }
         cache_[key] = {moves_left, sum};
         return sum;
+    }
+
+    // The network's score of a board, with tile downgrading if it is on.
+    double leaf_value(Board b) const {
+        if (downgrade_from_ > 0 && max_exponent(b) >= downgrade_from_) return net_.value(downgrade(b));
+        return net_.value(b);
     }
 
     // Value of a board on our turn: our best move (0 if the game is over).
@@ -100,6 +132,7 @@ private:
     int depth_;
     double cutoff_;
     int deep_empty_;
+    int downgrade_from_;
     std::unordered_map<Board, Entry> cache_;
     uint64_t boards_scored_ = 0;
 };

@@ -34,6 +34,10 @@ target_include_directories(test_board PRIVATE src)
 add_executable(test_ntuple tests/test_ntuple.cpp)
 target_include_directories(test_ntuple PRIVATE src)
 
+add_executable(test_search tests/test_search.cpp)
+target_include_directories(test_search PRIVATE src)
+
 enable_testing()
 add_test(NAME engine COMMAND test_board)
 add_test(NAME ntuple COMMAND test_ntuple)
+add_test(NAME search COMMAND test_search)
