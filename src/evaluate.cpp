@@ -32,7 +32,67 @@ struct Result {
     uint64_t seed, score;
     uint32_t max_tile, moves;
     bool cut_off;
+    Board final_board;
+    uint32_t first_move[16];  // move number when each exponent first appeared (0 = never)
 };
+
+uint32_t board_sum(Board b) {
+    uint32_t s = 0;
+    for (int i = 0; i < 16; ++i) s += tile_value(get_cell(b, i));
+    return s;
+}
+
+// Second largest tile on the board (a repeated largest tile counts).
+uint32_t second_tile(Board b) {
+    int e[16];
+    for (int i = 0; i < 16; ++i) e[i] = get_cell(b, i);
+    std::sort(e, e + 16);
+    return tile_value(e[14]);
+}
+
+// "--diagnose": how and when games ended.
+void print_diagnosis(const std::vector<Result>& results) {
+    std::printf("\nHow the games ended\n");
+    std::printf("  Largest tile at the end:");
+    for (uint32_t t = 2048; t <= 32768; t *= 2) {
+        uint64_t n = 0;
+        for (const Result& r : results) n += r.max_tile == t;
+        if (n) std::printf("  %u: %llu games", t, static_cast<unsigned long long>(n));
+    }
+    std::printf("\n");
+    for (uint32_t t = 8192; t <= 16384; t *= 2) {
+        const int e = std::countr_zero(t);
+        std::vector<uint64_t> survived, sums, seconds;
+        for (const Result& r : results) {
+            if (r.max_tile != t) continue;
+            survived.push_back(r.moves - r.first_move[e]);
+            sums.push_back(board_sum(r.final_board));
+            seconds.push_back(second_tile(r.final_board));
+        }
+        if (survived.empty()) continue;
+        std::sort(survived.begin(), survived.end());
+        std::sort(sums.begin(), sums.end());
+        std::sort(seconds.begin(), seconds.end());
+        const size_t m = survived.size() / 2;
+        std::printf("  Games that ended with %u as largest tile (%zu):\n", t, survived.size());
+        std::printf("    moves played after making it: median %llu (min %llu, max %llu)\n",
+                    static_cast<unsigned long long>(survived[m]), static_cast<unsigned long long>(survived.front()),
+                    static_cast<unsigned long long>(survived.back()));
+        std::printf("    sum of all tiles at the end: median %llu (next tile %u needs %u)\n",
+                    static_cast<unsigned long long>(sums[m]), 2 * t, 2 * t);
+        std::printf("    second largest tile at the end: median %llu\n", static_cast<unsigned long long>(seconds[m]));
+    }
+    // A few final boards of the best-going games, to look at.
+    std::vector<const Result*> sorted;
+    for (const Result& r : results) sorted.push_back(&r);
+    std::sort(sorted.begin(), sorted.end(), [](const Result* a, const Result* b) { return a->score > b->score; });
+    std::printf("  Final boards of the 3 highest-scoring games:\n");
+    for (size_t k = 0; k < std::min<size_t>(3, sorted.size()); ++k) {
+        std::printf("    seed %llu, score %llu, %u moves:\n%s", static_cast<unsigned long long>(sorted[k]->seed),
+                    static_cast<unsigned long long>(sorted[k]->score), sorted[k]->moves,
+                    to_string(sorted[k]->final_board).c_str());
+    }
+}
 
 // `net` is only used by the network player (loaded once, shared by all games).
 struct SearchSettings {
@@ -70,6 +130,7 @@ void usage() {
               "  --depth    moves looked ahead by the search (1 = network alone)   default 2\n"
               "  --cutoff   stop exploring branches less likely than this          default 0.0001\n"
               "  --deep-empty  look one move further when this many empty cells or fewer   default off\n"
+              "  --diagnose    also report how and when the games ended\n"
               "  --threads  games played at the same time               default: all CPU threads");
 }
 
@@ -79,6 +140,7 @@ int main(int argc, char** argv) {
     std::string policy_name, csv_path, weights_path;
     uint64_t games = 100, first_seed = 0;
     SearchSettings ss;
+    bool diagnose = false;
     unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -90,6 +152,7 @@ int main(int argc, char** argv) {
         else if (a == "--weights" && has_value) weights_path = argv[++i];
         else if (a == "--depth" && has_value) ss.depth = std::stoi(argv[++i]);
         else if (a == "--cutoff" && has_value) ss.cutoff = std::stod(argv[++i]);
+        else if (a == "--diagnose") diagnose = true;
         else if (a == "--deep-empty" && has_value) ss.deep_empty = std::stoi(argv[++i]);
         else if (a == "--threads" && has_value) threads = static_cast<unsigned>(std::max(1, std::stoi(argv[++i])));
         else { usage(); return 2; }
@@ -117,11 +180,16 @@ int main(int argc, char** argv) {
             Game game(seed);
             auto policy = make_policy(policy_name, seed, net.get(), ss);
             bool cut_off = false;
+            uint32_t first_move[16] = {};
             while (!game.over()) {
                 if (game.moves >= MOVE_CAP) { cut_off = true; break; }
                 game.play(policy->choose(game.board));
+                const int e = max_exponent(game.board);
+                if (first_move[e] == 0) first_move[e] = game.moves;
             }
-            results[g] = {seed, game.score, game.max_tile(), game.moves, cut_off};
+            Result res{seed, game.score, game.max_tile(), game.moves, cut_off, game.board, {}};
+            std::copy(std::begin(first_move), std::end(first_move), res.first_move);
+            results[g] = res;
             const uint64_t done = ++finished;
             if (policy_name == "search") {
                 std::fprintf(stderr, "\r  %llu/%llu games done", static_cast<unsigned long long>(done),
@@ -177,13 +245,17 @@ int main(int argc, char** argv) {
     std::printf("Time: %.2f s on %u threads  (%s moves/s)\n", seconds, threads,
                 with_commas(static_cast<uint64_t>(static_cast<double>(total_moves) / seconds)).c_str());
 
+    if (diagnose) print_diagnosis(results);
+
     if (!csv_path.empty()) {
         FILE* f = std::fopen(csv_path.c_str(), "w");
         if (!f) { std::printf("Could not write %s\n", csv_path.c_str()); return 1; }
-        std::fprintf(f, "seed,score,max_tile,moves,cut_off\n");
+        std::fprintf(f, "seed,score,max_tile,moves,cut_off,final_board,move_8192,move_16384,move_32768\n");
         for (const Result& r : results)
-            std::fprintf(f, "%llu,%llu,%u,%u,%d\n", static_cast<unsigned long long>(r.seed),
-                         static_cast<unsigned long long>(r.score), r.max_tile, r.moves, r.cut_off ? 1 : 0);
+            std::fprintf(f, "%llu,%llu,%u,%u,%d,%016llx,%u,%u,%u\n", static_cast<unsigned long long>(r.seed),
+                         static_cast<unsigned long long>(r.score), r.max_tile, r.moves, r.cut_off ? 1 : 0,
+                         static_cast<unsigned long long>(r.final_board), r.first_move[13], r.first_move[14],
+                         r.first_move[15]);
         std::fclose(f);
         std::printf("Per-game results written to %s\n", csv_path.c_str());
     }
