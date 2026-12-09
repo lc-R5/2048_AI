@@ -27,3 +27,20 @@ reaching 8192 in ~82% of training games).
 
 For reference, the first DQN in the reference write-up averaged 914, below a
 random player; its masked version (2,507) was still below the corner rule.
+
+## Diagnosis: how the big network's games end
+
+Big network, search 3 moves ahead, +1 move at <= 3 empty cells, seeds 0-99
+(`results/big_diag.csv`; run on 2026-12-09, same mean as the earlier run: 251,801).
+
+| What | Result |
+|---|---|
+| Largest tile when the game ended | 16384: 60 games, 8192: 39 games, 4096: 1 game |
+| Where that largest tile was at the end | corner: 19, edge (not corner): 52, middle: 29 |
+| Moves survived after making 16384 | median 3,690 |
+| Sum of all tiles at the end | games ending at 8192: median 16,116 (16384 needs 16,384); games ending at 16384: median 24,540 (32768 needs 32,768) |
+
+Reading: 4 in 10 games die at the 8192 stage, just before making 16384, so the weak
+point is not only the very late game. At death the largest tile is in a corner in only
+19 games, but that may be a result of the board breaking down rather than its cause.
+The training log does not track 16384, so we do not know how often training games see it.
