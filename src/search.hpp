@@ -14,6 +14,9 @@
 //   3 -> one more round, ...
 // A branch whose probability falls below `cutoff` (default 0.01%) is not
 // explored further: the network's value is used there instead.
+// Crowded boards: when the board has `deep_empty` or fewer empty cells, the
+// search looks one move further. Such boards are the dangerous ones, and with
+// few empty cells there are few possible tiles, so the extra move is cheap.
 #pragma once
 #include <unordered_map>
 
@@ -25,18 +28,19 @@ namespace g2048 {
 
 class ExpectimaxPolicy : public Policy {
 public:
-    ExpectimaxPolicy(const NTupleNetwork& net, int depth, double cutoff)
-        : net_(net), depth_(depth < 1 ? 1 : depth), cutoff_(cutoff) {}
+    ExpectimaxPolicy(const NTupleNetwork& net, int depth, double cutoff, int deep_empty = -1)
+        : net_(net), depth_(depth < 1 ? 1 : depth), cutoff_(cutoff), deep_empty_(deep_empty) {}
 
     int choose(Board b) override {
         cache_.clear();  // the memory of scored boards is kept for one decision only
+        const int depth = count_empty(b) <= deep_empty_ ? depth_ + 1 : depth_;
         int best = -1;
         double best_total = 0.0;
         for (int d = 0; d < NUM_MOVES; ++d) {
             uint32_t points = 0;
             const Board after = move(b, d, points);
             if (after == b) continue;
-            const double total = points + chance_value(after, depth_ - 1, 1.0);
+            const double total = points + chance_value(after, depth - 1, 1.0);
             if (best == -1 || total > best_total) {
                 best = d;
                 best_total = total;
@@ -95,6 +99,7 @@ private:
     const NTupleNetwork& net_;
     int depth_;
     double cutoff_;
+    int deep_empty_;
     std::unordered_map<Board, Entry> cache_;
     uint64_t boards_scored_ = 0;
 };

@@ -38,6 +38,7 @@ struct Result {
 struct SearchSettings {
     int depth = 2;
     double cutoff = 0.0001;
+    int deep_empty = -1;  // -1 = off
 };
 
 std::unique_ptr<Policy> make_policy(const std::string& name, uint64_t seed, const NTupleNetwork* net,
@@ -46,7 +47,7 @@ std::unique_ptr<Policy> make_policy(const std::string& name, uint64_t seed, cons
     if (name == "corner") return std::make_unique<CornerPolicy>();
     if (name == "greedy") return std::make_unique<GreedyPolicy>();
     if (name == "network" && net) return std::make_unique<NetworkPolicy>(*net);
-    if (name == "search" && net) return std::make_unique<ExpectimaxPolicy>(*net, ss.depth, ss.cutoff);
+    if (name == "search" && net) return std::make_unique<ExpectimaxPolicy>(*net, ss.depth, ss.cutoff, ss.deep_empty);
     return nullptr;
 }
 
@@ -68,6 +69,7 @@ void usage() {
               "       evaluate --policy search --weights FILE [--depth D] [--cutoff P] [--threads T] ...\n"
               "  --depth    moves looked ahead by the search (1 = network alone)   default 2\n"
               "  --cutoff   stop exploring branches less likely than this          default 0.0001\n"
+              "  --deep-empty  look one move further when this many empty cells or fewer   default off\n"
               "  --threads  games played at the same time               default: all CPU threads");
 }
 
@@ -88,6 +90,7 @@ int main(int argc, char** argv) {
         else if (a == "--weights" && has_value) weights_path = argv[++i];
         else if (a == "--depth" && has_value) ss.depth = std::stoi(argv[++i]);
         else if (a == "--cutoff" && has_value) ss.cutoff = std::stod(argv[++i]);
+        else if (a == "--deep-empty" && has_value) ss.deep_empty = std::stoi(argv[++i]);
         else if (a == "--threads" && has_value) threads = static_cast<unsigned>(std::max(1, std::stoi(argv[++i])));
         else { usage(); return 2; }
     }
@@ -147,7 +150,8 @@ int main(int argc, char** argv) {
     std::string label = policy_name;
     if (net) label += " (" + weights_path + ")";
     if (policy_name == "search")
-        label += ", " + std::to_string(ss.depth) + " moves ahead, cutoff " + std::to_string(ss.cutoff).substr(0, 8);
+        label += ", " + std::to_string(ss.depth) + " moves ahead, cutoff " + std::to_string(ss.cutoff).substr(0, 8) +
+                 (ss.deep_empty >= 0 ? ", +1 move at <= " + std::to_string(ss.deep_empty) + " empty cells" : "");
     std::printf("Policy: %s   Games: %llu (seeds %llu-%llu)\n", label.c_str(),
                 static_cast<unsigned long long>(games), static_cast<unsigned long long>(first_seed),
                 static_cast<unsigned long long>(first_seed + games - 1));
