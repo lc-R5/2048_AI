@@ -28,6 +28,7 @@ reaching 8192 in ~82% of training games).
 For reference, the first DQN in the reference write-up averaged 914, below a
 random player; its masked version (2,507) was still below the corner rule.
 | 2026-12-09 | big | Search, 3 moves ahead, +1 move at <= 3 empty cells, tile downgrading from 16384 | 255,670 | 281,322 | 100% | 100% | 100% | 100% | 100% | 8192: 99%, 16384: 60%, 32768: 0%. No real change vs. without downgrading (251,801, 60%). 617 s on 8 threads |
+| 2026-12-10 | big_tc | Search, 3 moves ahead, +1 move at <= 3 empty cells | 338,577 | 342,882 | 100% | 100% | 100% | 100% | 99% | 8192: 99%, 16384: 95%, **32768: 4%** (first time). Max 577,444. 816 s on 8 threads |
 
 ## Diagnosis: how the big network's games end
 
@@ -84,3 +85,25 @@ TC learns faster early (training mean 48,782 after 100k games, against about 41,
 0.1) but levels off at the same place (training mean about 50,400). The small network's
 limit is its size, not its learning rate, so this does not settle whether TC helps the
 big network, whose late-game patterns are rarely seen and could keep a high rate.
+
+## Big network with TC (`weights/big_tc.bin`)
+
+`train --network big --tc --games 1000000` (alpha 1.0, 4 h 47 min on the laptop, ~800 MB RAM).
+Training-game mean score (network alone, while learning) at the same number of games:
+
+| Games | big.bin (0.1, then 0.01 from 1,000,000) | big_tc.bin (TC) | TC: 8192 / 16384 |
+|---|---|---|---|
+| 10,000 | 16,129 | 32,088 | 0% / 0% |
+| 100,000 | 63,988 | 114,241 | 57% / 2% |
+| 300,000 | 103,404 | 161,845 | 76% / 22% |
+| 500,000 | 114,459 | 183,056 | 82% / 32% |
+| 1,000,000 | 127,125 | 210,680 | 86% / 46% |
+| 1,300,000 | 147,846 (after 300k at 0.01) | | |
+
+TC beats the manual schedule at every point, and after 1M games is 63,000 points above
+where big.bin ended after 1.3M. It was still rising slowly (about +1,000 per 50,000 games).
+Unlike the small network, the big one was limited by its learning rate, not its size.
+
+With the search (3 moves ahead, +1 at <= 3 empty cells, seeds 0-99), big_tc.bin scores
+mean 338,577 against 251,801 for big.bin: 16384 in 95% of games (was 60%) and the first
+32768 tiles (4%).
