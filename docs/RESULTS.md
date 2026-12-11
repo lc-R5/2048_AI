@@ -115,3 +115,21 @@ stopped and resumed once). Training mean 210,680 -> 233,203, 16384 in training g
 (was 342,882), no early deaths (minimum 171,672, was 45,300), but 16384 92% (was 95%) and
 32768 1% (was 4%). Within noise of big_tc.bin: more of the same training has stopped paying.
 Training games never reach 32768, so the network never practises that stage.
+
+## Restarts from late boards (`train --restart P --restart-tile T`)
+
+When a game started from scratch first makes tile T, its board is kept (the last 1,000).
+Each new game starts from one of them with probability P. Progress lines count only the
+games from scratch; the last column is the share of restarted games making the next tile.
+
+Check on the small network (continuing small_tc.bin with TC for 100,000 games; it never
+makes 16384, so T = 4096), search 2 moves ahead, seeds 0-99:
+
+| Small network | Mean | 4096 | 8192 | Training time |
+|---|---|---|---|---|
+| No restarts | 81,643 | 96% | 22% | 2:32 |
+| Restarts, P = 0.5 from 4096 | 85,540 | 98% | 22% | 1:52 |
+
+No measurable difference: the small network is limited by its size at that stage
+(restarted games made 8192 in only about 2% of cases, from 1.9% to 2.2%). The
+mechanism works and saves time; the real test is the big network.

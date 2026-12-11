@@ -4,6 +4,7 @@
 //   ./build/train --network small --games 100000 --save weights/small.bin
 //   ./build/train --load weights/small.bin --alpha 0.01 --seed 2000000 --save weights/small.bin
 //   ./build/train --network small --tc --games 200000 --save weights/small_tc.bin
+//   ./build/train --load weights/big_tc2.bin --tc --restart 0.5 --save weights/big_restart.bin
 //
 // How a game teaches the network (TD(0) on afterstates, Szubert & Jaskowski 2014):
 //   1. On each board, try every valid move: it gives an afterstate A (the board
@@ -19,12 +20,20 @@
 // every game different.
 // With --tc, each weight also scales its change by its own TC rate (see
 // ntuple.hpp); alpha then defaults to 1.0.
+// With --restart P: when a game started from scratch first makes the
+// --restart-tile (default 16384), that board is kept (the last 1,000 of them).
+// Each new game then starts, with probability P, from one of those boards
+// instead of from scratch, so the network practises the late game more.
+// Progress lines: score and tile shares count only games started from scratch
+// (comparable with runs without restarts); the last column is the share of
+// restarted games that made the next tile (32768 by default).
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "board.hpp"
 #include "ntuple.hpp"
@@ -51,17 +60,26 @@ struct Options {
     uint64_t save_every = 10000;
     float alpha = -1.0f;  // -1 = default: 0.1, or 1.0 with --tc
     bool tc = false;
+    double restart = 0.0;           // probability of starting from a kept late board
+    uint32_t restart_tile = 16384;  // boards are kept when a game first makes this tile
 };
+
+constexpr size_t RESTART_POOL = 1000;
 
 struct GameResult {
     uint64_t score;
     uint32_t max_tile;
     uint32_t moves;
+    Board kept;  // the board when the game first made `keep_exponent` (0 if never)
 };
 
 // Plays one game with the current network, updating it after every move.
-GameResult train_one_game(NTupleNetwork& net, uint64_t seed, float alpha, bool tc) {
+// `start` = 0: a normal game from scratch; otherwise the game starts from that board.
+GameResult train_one_game(NTupleNetwork& net, uint64_t seed, float alpha, bool tc, Board start,
+                          int keep_exponent) {
     Game game(seed);
+    if (start) game.board = start;
+    Board kept = 0;
     Board previous = 0;
     bool has_previous = false;
     for (;;) {
@@ -95,8 +113,9 @@ GameResult train_one_game(NTupleNetwork& net, uint64_t seed, float alpha, bool t
         previous = best_after;
         has_previous = true;
         game.play(best);  // slides the tiles and adds the random tile
+        if (!kept && keep_exponent > 0 && max_exponent(game.board) >= keep_exponent) kept = game.board;
     }
-    return {game.score, game.max_tile(), game.moves};
+    return {game.score, game.max_tile(), game.moves, kept};
 }
 
 std::string with_commas(uint64_t n) {
@@ -150,6 +169,8 @@ void usage() {
         "  --games       number of training games                              default 100000\n"
         "  --alpha       learning rate                          default 0.1 (1.0 with --tc)\n"
         "  --tc          temporal coherence: each weight adapts its own learning rate\n"
+        "  --restart     probability that a game starts from a kept late board     default 0\n"
+        "  --restart-tile  keep a game's board when it first makes this tile     default 16384\n"
         "  --seed        seed of the first training game       default 1000000 (+ games already logged)\n"
         "  --report      games per progress line                               default 1000\n"
         "  --save-every  games between saves                                   default 10000\n"
@@ -175,9 +196,18 @@ int main(int argc, char** argv) {
         else if (a == "--report") o.report_every = std::stoull(v);
         else if (a == "--save-every") o.save_every = std::stoull(v);
         else if (a == "--alpha") o.alpha = std::stof(v);
+        else if (a == "--restart") o.restart = std::stod(v);
+        else if (a == "--restart-tile") o.restart_tile = static_cast<uint32_t>(std::stoul(v));
         else { usage(); return 2; }
     }
-    if (o.save_path.empty() || o.games == 0 || o.report_every == 0 || o.save_every == 0) { usage(); return 2; }
+    if (o.save_path.empty() || o.games == 0 || o.report_every == 0 || o.save_every == 0 || o.restart < 0 ||
+        o.restart >= 1 || o.restart_tile < 4 || (o.restart_tile & (o.restart_tile - 1)) != 0) {
+        usage();
+        return 2;
+    }
+    int restart_exponent = 0;
+    while ((1u << restart_exponent) < o.restart_tile) ++restart_exponent;
+    const uint32_t restart_next = o.restart_tile * 2;
     if (o.log_path.empty())
         o.log_path = "results/" + std::filesystem::path(o.save_path).stem().string() + "_training.csv";
 
@@ -210,6 +240,9 @@ int main(int argc, char** argv) {
     std::printf("%sLearning rate %g | %s games | seeds %s to %s\n", o.tc ? "TC on | " : "", static_cast<double>(o.alpha),
                 with_commas(o.games).c_str(), with_commas(o.first_seed).c_str(),
                 with_commas(o.first_seed + o.games - 1).c_str());
+    if (o.restart > 0)
+        std::printf("Restarts: %.0f%% of games start from a board where an earlier game first made %u\n",
+                    100.0 * o.restart, o.restart_tile);
     std::printf("Saving to %s every %s games | progress log: %s\n", o.save_path.c_str(),
                 with_commas(o.save_every).c_str(), o.log_path.c_str());
     std::printf("Ctrl+C stops early: the current game finishes and the network is saved.\n\n");
@@ -218,48 +251,74 @@ int main(int argc, char** argv) {
     if (!log) { std::printf("Cannot write %s\n", o.log_path.c_str()); return 1; }
     if (!append)
         std::fprintf(log, "games,alpha,mean_score,reach_512,reach_1024,reach_2048,reach_4096,reach_8192,seconds,"
-                          "reach_16384,reach_32768\n");
+                          "reach_16384,reach_32768,restart_games,restart_reach_next\n");
 
     std::signal(SIGINT, on_ctrl_c);
-    std::printf("     games | mean score |   512   1024   2048   4096   8192  16384  32768 |     time | moves/s\n");
+    std::printf("     games | mean score |   512   1024   2048   4096   8192  16384  32768 |     time | moves/s%s\n",
+                o.restart > 0 ? (" | restarts -> " + std::to_string(restart_next)).c_str() : "");
 
     const auto start = std::chrono::steady_clock::now();
     auto window_start = start;
-    uint64_t window_games = 0, window_score = 0, window_moves = 0, played = 0;
+    // window_games counts every game; the score and tile shares only games from scratch.
+    uint64_t window_games = 0, window_full = 0, window_score = 0, window_moves = 0, played = 0;
     uint64_t window_reach[std::size(SHOWN_TILES)] = {};
+    uint64_t window_restarts = 0, window_restart_next = 0;
+    std::vector<Board> pool;  // kept late boards (a ring of RESTART_POOL)
+    size_t pool_next = 0;
+    Rng restart_rng(o.first_seed ^ 0x5EED5EED5EEDULL);
 
     for (uint64_t g = 0; g < o.games && !g_stop; ++g) {
-        const GameResult r = train_one_game(net, o.first_seed + g, o.alpha, o.tc);
+        Board start_board = 0;
+        if (o.restart > 0 && !pool.empty() && restart_rng.uniform() < o.restart)
+            start_board = pool[restart_rng.below(static_cast<uint32_t>(pool.size()))];
+        const GameResult r = train_one_game(net, o.first_seed + g, o.alpha, o.tc, start_board,
+                                            o.restart > 0 ? restart_exponent : 0);
         ++played;
         ++window_games;
-        window_score += r.score;
         window_moves += r.moves;
-        for (size_t t = 0; t < std::size(SHOWN_TILES); ++t) window_reach[t] += r.max_tile >= SHOWN_TILES[t];
+        if (start_board) {
+            ++window_restarts;
+            window_restart_next += r.max_tile >= restart_next;
+        } else {
+            ++window_full;
+            window_score += r.score;
+            for (size_t t = 0; t < std::size(SHOWN_TILES); ++t) window_reach[t] += r.max_tile >= SHOWN_TILES[t];
+            if (r.kept) {
+                if (pool.size() < RESTART_POOL) pool.push_back(r.kept);
+                else pool[pool_next] = r.kept;
+                pool_next = (pool_next + 1) % RESTART_POOL;
+            }
+        }
 
         const bool last = (g + 1 == o.games) || g_stop;
         if (window_games == o.report_every || last) {
             const auto now = std::chrono::steady_clock::now();
             const double total_s = std::chrono::duration<double>(now - start).count();
             const double window_s = std::chrono::duration<double>(now - window_start).count();
-            const double mean = static_cast<double>(window_score) / static_cast<double>(window_games);
+            const double full = static_cast<double>(std::max<uint64_t>(window_full, 1));
+            const double mean = static_cast<double>(window_score) / full;
             std::printf("%10s | %10s |", with_commas(offset + played).c_str(),
                         with_commas(static_cast<uint64_t>(mean + 0.5)).c_str());
             std::fprintf(log, "%llu,%g,%.1f", static_cast<unsigned long long>(offset + played),
                          static_cast<double>(o.alpha), mean);
             double shares[std::size(SHOWN_TILES)];
             for (size_t t = 0; t < std::size(SHOWN_TILES); ++t) {
-                shares[t] = 100.0 * static_cast<double>(window_reach[t]) / static_cast<double>(window_games);
+                shares[t] = 100.0 * static_cast<double>(window_reach[t]) / full;
                 std::printf(" %5.0f%%", shares[t]);
             }
-            std::printf(" | %8s | %s\n", clock_time(total_s).c_str(),
+            std::printf(" | %8s | %s", clock_time(total_s).c_str(),
                         with_commas(static_cast<uint64_t>(static_cast<double>(window_moves) / std::max(window_s, 1e-9))).c_str());
+            const double restart_share = window_restarts
+                ? 100.0 * static_cast<double>(window_restart_next) / static_cast<double>(window_restarts) : 0.0;
+            if (o.restart > 0) std::printf(" | %5.1f%% of %llu", restart_share, static_cast<unsigned long long>(window_restarts));
+            std::printf("\n");
             for (size_t t = 0; t < TILES_BEFORE_SECONDS; ++t) std::fprintf(log, ",%.1f", shares[t]);
             std::fprintf(log, ",%.1f", total_s);
             for (size_t t = TILES_BEFORE_SECONDS; t < std::size(SHOWN_TILES); ++t) std::fprintf(log, ",%.1f", shares[t]);
-            std::fprintf(log, "\n");
+            std::fprintf(log, ",%llu,%.1f\n", static_cast<unsigned long long>(window_restarts), restart_share);
             std::fflush(stdout);
             std::fflush(log);
-            window_games = window_score = window_moves = 0;
+            window_games = window_full = window_score = window_moves = window_restarts = window_restart_next = 0;
             std::fill(std::begin(window_reach), std::end(window_reach), 0);
             window_start = now;
         }
