@@ -30,6 +30,7 @@ random player; its masked version (2,507) was still below the corner rule.
 | 2026-12-09 | big | Search, 3 moves ahead, +1 move at <= 3 empty cells, tile downgrading from 16384 | 255,670 | 281,322 | 100% | 100% | 100% | 100% | 100% | 8192: 99%, 16384: 60%, 32768: 0%. No real change vs. without downgrading (251,801, 60%). 617 s on 8 threads |
 | 2026-12-10 | big_tc | Search, 3 moves ahead, +1 move at <= 3 empty cells | 338,577 | 342,882 | 100% | 100% | 100% | 100% | 99% | 8192: 99%, 16384: 95%, **32768: 4%** (first time). Max 577,444. 816 s on 8 threads |
 | 2026-12-11 | big_tc2 | Search, 3 moves ahead, +1 move at <= 3 empty cells | 341,540 | 370,218 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 92%, 32768: 1%. Min 171,672. 930 s on 8 threads |
+| 2026-12-11 | big_restart | Search, 3 moves ahead, +1 move at <= 3 empty cells | 363,423 | 376,592 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 99%, 32768: 4%. Max 620,476 (best so far). 1027 s on 8 threads |
 
 ## Diagnosis: how the big network's games end
 
@@ -133,3 +134,16 @@ makes 16384, so T = 4096), search 2 moves ahead, seeds 0-99:
 No measurable difference: the small network is limited by its size at that stage
 (restarted games made 8192 in only about 2% of cases, from 1.9% to 2.2%). The
 mechanism works and saves time; the real test is the big network.
+
+Big network: big_tc2.bin trained 375,363 more games with TC and restarts (P = 0.5 from
+16384; 187,482 restarted games, 1 h 56 min, stopped with Ctrl+C). In training, no
+restarted game made 32768 (the network alone never does), and games from scratch stayed
+at a mean of about 228,000. With the search, seeds 0-99:
+
+| Network | Mean | Median | Min | 16384 | 32768 | Max |
+|---|---|---|---|---|---|---|
+| big_tc2.bin | 341,540 | 370,218 | 171,672 | 92% | 1% | 576,800 |
+| big_restart.bin | 363,423 | 376,592 | 168,332 | 99% | 4% | 620,476 |
+
+16384 from 92% to 99% is about 2.4 standard errors: probably real. The mean (+22,000,
+about 1.5 standard errors) and 32768 (1 vs 4 games) are within noise on 100 games.
