@@ -29,6 +29,7 @@ For reference, the first DQN in the reference write-up averaged 914, below a
 random player; its masked version (2,507) was still below the corner rule.
 | 2026-12-09 | big | Search, 3 moves ahead, +1 move at <= 3 empty cells, tile downgrading from 16384 | 255,670 | 281,322 | 100% | 100% | 100% | 100% | 100% | 8192: 99%, 16384: 60%, 32768: 0%. No real change vs. without downgrading (251,801, 60%). 617 s on 8 threads |
 | 2026-12-10 | big_tc | Search, 3 moves ahead, +1 move at <= 3 empty cells | 338,577 | 342,882 | 100% | 100% | 100% | 100% | 99% | 8192: 99%, 16384: 95%, **32768: 4%** (first time). Max 577,444. 816 s on 8 threads |
+| 2026-12-11 | big_tc2 | Search, 3 moves ahead, +1 move at <= 3 empty cells | 341,540 | 370,218 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 92%, 32768: 1%. Min 171,672. 930 s on 8 threads |
 
 ## Diagnosis: how the big network's games end
 
@@ -107,3 +108,10 @@ Unlike the small network, the big one was limited by its learning rate, not its 
 With the search (3 moves ahead, +1 at <= 3 empty cells, seeds 0-99), big_tc.bin scores
 mean 338,577 against 251,801 for big.bin: 16384 in 95% of games (was 60%) and the first
 32768 tiles (4%).
+
+big_tc2.bin = big_tc.bin trained for 1,016,915 more games with TC (2,016,915 in total;
+stopped and resumed once). Training mean 210,680 -> 233,203, 16384 in training games
+46% -> 57%, 32768 still 0%. With the search: mean 341,540 (was 338,577), median 370,218
+(was 342,882), no early deaths (minimum 171,672, was 45,300), but 16384 92% (was 95%) and
+32768 1% (was 4%). Within noise of big_tc.bin: more of the same training has stopped paying.
+Training games never reach 32768, so the network never practises that stage.
