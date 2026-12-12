@@ -181,3 +181,25 @@ against 20 (about 2 standard errors: possibly worse). Games ending at 16384 stil
 with a median tile sum of 30,180. big_restart.bin stays the best agent.
 Reading: the network alone (no search) almost never completes the last chain to 32768,
 so restarted games there give it almost no successful examples to learn from.
+
+### Deeper search in the last stretch (`evaluate --deep-sum`)
+
+One more move of search when the tiles on the board add up to S or more (adds to
+`--deep-empty`). Small network, search 2 moves ahead, seeds 0-99:
+
+| Small network | Mean | 8192 | 16384 | Time (2 threads) |
+|---|---|---|---|---|
+| Search 2 | 87,642 | 24% | 0% | 3 s |
+| Search 2, +1 at tile sum >= 7,168 | 116,403 | 56% | 2% | 23 s |
+| Search 3 always (reference) | 116,131 | 53% | 3% | 77 s |
+
+Big network (big_restart.bin), search 3 + 1 at <= 3 empty cells, seeds 1000-1099 (the
+first 100 games of the final check, so the same games as big_restart_1000.csv):
+
+| Search | Mean | Median | 16384 | 32768 | Time (8 threads) |
+|---|---|---|---|---|---|
+| Without --deep-sum (from big_restart_1000.csv) | 346,239 | 366,920 | 94% | 0 games | about 890 s |
+| --deep-sum 28672 | 357,136 | 368,856 | 94% | 5 games | 1,349 s |
+
+Game by game: +10,897 +/- 4,410 points (about 2.5 standard errors); 41 games better,
+26 worse, 33 identical (they never reached the last stretch, so the search did not change).
