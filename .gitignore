@@ -6,9 +6,13 @@ weights/
 *.bin
 *.w
 
-# Per-game result files (regenerate with ./build/evaluate)
+# Results: keep the small logs the README charts are built from;
+# other outputs (replays, videos, 100-game CSVs) stay local
 results/*
 !results/.gitkeep
+!results/*_training.csv
+!results/*_1000.csv
+!results/big_diag.csv
 
 # Editors
 .vscode/

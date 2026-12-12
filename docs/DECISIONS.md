@@ -38,3 +38,14 @@ Decided on 7 December 2026.
 ## Open
 
 - Check on play2048.co during the demo step that its tile spawning matches the original code.
+
+## Decided later (8-12 December 2026)
+
+| Area | Decision | Why |
+|---|---|---|
+| Search depth | Depth 3, one more move at <= 3 empty cells, one more at tile sum >= 28,672 | Extra depth pays where the board is crowded or close to the next big tile; elsewhere it mostly costs time |
+| Learning rate | Temporal coherence (TC): each weight has its own rate, \|E\|/A | Big network: 16384 from 60% to 95% (seeds 0-99); replaced the manual 0.1 -> 0.01 schedule |
+| Late-game practice | Restarts: half of the games start from a board where an earlier game first made 16384 | 16384 92% -> 99% on seeds 0-99 after 375k games; 93.4% on the final 1,000-game check |
+| Final agent | `weights/big_restart.bin` with the search above | 1,000 unseen games: mean 351,768, 16384 93.4%, 32768 2.8% |
+| Rejected | Tile downgrading, restarts from later boards, more training of the same kind, larger (8x6) network | No measurable gain, or a cost (nights of training, 2x slower play) out of proportion to the expected gain. Details in RESULTS.md |
+| Results in git | Training logs and 1,000-game CSVs are committed; weights, replays and videos are not | The README charts can be rebuilt from the repository alone |
