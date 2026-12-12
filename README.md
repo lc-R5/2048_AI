@@ -53,5 +53,6 @@ cmake --build build -j
 ## Best agent (1,000 unseen games, seeds 1000-1999)
 
 `weights/big_restart.bin` (4x6 network, TC learning, restarts from 16384 boards) with
-`./build/evaluate --policy search --weights weights/big_restart.bin --depth 3 --deep-empty 3`:
-mean 349,220, median 365,924; 8192 in 100% of games, 16384 in 93%, 32768 in 2%.
+`./build/evaluate --policy search --weights weights/big_restart.bin --depth 3 --deep-empty 3 --deep-sum 28672`:
+mean 351,768, median 366,886; 8192 in 100% of games, 16384 in 93%, 32768 in 3%.
+Without `--deep-sum 28672` (a third faster): mean 349,220, 16384 in 93%, 32768 in 2%.

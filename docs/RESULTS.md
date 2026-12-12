@@ -33,6 +33,7 @@ random player; its masked version (2,507) was still below the corner rule.
 | 2026-12-11 | big_restart | Search, 3 moves ahead, +1 move at <= 3 empty cells | 363,423 | 376,592 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 99%, 32768: 4%. Max 620,476 (best so far). 1027 s on 8 threads |
 | 2026-12-12 | big_restart (1,000,363 restart games) | Same, **1,000 unseen games (seeds 1000-1999)** | 349,220 | 365,924 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 93%, 32768: 2% (20 games). Min 52,196, max 624,508. 149 min on 8 threads |
 | 2026-12-12 | big_restart2 | Same, **1,000 unseen games (seeds 1000-1999)** | 345,142 | 362,380 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 94%, 32768: 1% (9 games). 134 min on 8 threads |
+| 2026-12-12 | big_restart + --deep-sum 28672 | Same, **1,000 unseen games (seeds 1000-1999)** | 351,768 | 366,886 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 93%, 32768: 3% (28 games). 220 min on 8 threads |
 
 ## Diagnosis: how the big network's games end
 
@@ -203,3 +204,11 @@ first 100 games of the final check, so the same games as big_restart_1000.csv):
 
 Game by game: +10,897 +/- 4,410 points (about 2.5 standard errors); 41 games better,
 26 worse, 33 identical (they never reached the last stretch, so the search did not change).
+
+Full check, 1,000 games (seeds 1000-1999), same games as big_restart_1000.csv:
+mean 351,768 against 349,220. Game by game +2,548 +/- 1,260 (about 2 standard errors):
+a small gain, much smaller than the +10,897 seen on the first 100 games. 379 games better,
+292 worse, 329 identical. 32768 in 28 games against 20, but only 1 game made it with both
+settings (27 only with --deep-sum, 19 only without): which game reaches 32768 is mostly
+luck, and 28 vs 20 is not a significant difference. Cost: 13,228 s against 8,924 s (+48%).
+Games ending at 16384 still died with a median tile sum of 30,720.
