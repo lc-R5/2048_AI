@@ -32,6 +32,7 @@ random player; its masked version (2,507) was still below the corner rule.
 | 2026-12-11 | big_tc2 | Search, 3 moves ahead, +1 move at <= 3 empty cells | 341,540 | 370,218 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 92%, 32768: 1%. Min 171,672. 930 s on 8 threads |
 | 2026-12-11 | big_restart | Search, 3 moves ahead, +1 move at <= 3 empty cells | 363,423 | 376,592 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 99%, 32768: 4%. Max 620,476 (best so far). 1027 s on 8 threads |
 | 2026-12-12 | big_restart (1,000,363 restart games) | Same, **1,000 unseen games (seeds 1000-1999)** | 349,220 | 365,924 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 93%, 32768: 2% (20 games). Min 52,196, max 624,508. 149 min on 8 threads |
+| 2026-12-12 | big_restart2 | Same, **1,000 unseen games (seeds 1000-1999)** | 345,142 | 362,380 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 94%, 32768: 1% (9 games). 134 min on 8 threads |
 
 ## Diagnosis: how the big network's games end
 
@@ -166,3 +167,17 @@ Games that ended at 16384 had a median sum of tiles of 30,614: 2,154 short of th
 32,768 needed for the next tile (with big.bin: 24,540). They survived a median of 6,458
 moves after making 16384. The agent now dies at the doorstep of 32768, while chaining
 16384 + 8192 + 4096 + ... together.
+
+### Restarts from later boards: no gain (big_restart2.bin)
+
+big_restart.bin trained 1,000,000 more games with TC and restarts (P = 0.5) from boards
+with a 16384 and tiles adding up to 28,672+ (`--restart-sum 28672`), 3 h 29 min. Training
+games from scratch stayed at a mean of about 234,000; restarted games made 32768 in
+0.0-0.1% of cases all night, even starting 4,096 points away from it.
+
+Same search, 1,000 unseen games (seeds 1000-1999): mean 345,142 against 349,220 for
+big_restart.bin. Game by game the difference is -4,078 +/- 2,549 (noise). 32768 in 9 games
+against 20 (about 2 standard errors: possibly worse). Games ending at 16384 still died
+with a median tile sum of 30,180. big_restart.bin stays the best agent.
+Reading: the network alone (no search) almost never completes the last chain to 32768,
+so restarted games there give it almost no successful examples to learn from.

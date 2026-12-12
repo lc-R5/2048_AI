@@ -17,6 +17,9 @@
 // Crowded boards: when the board has `deep_empty` or fewer empty cells, the
 // search looks one move further. Such boards are the dangerous ones, and with
 // few empty cells there are few possible tiles, so the extra move is cheap.
+// Late game: when the tiles on the board add up to `deep_sum` or more (e.g.
+// 28672 = 16384+8192+4096), the search looks one more move further. This adds
+// to the crowded-board move, so a crowded late board gets both.
 // Tile downgrading (optional): the network has rarely seen boards with very
 // large tiles. When a board scored by the network holds a tile of exponent
 // `downgrade_from` or more (14 = 16384) and some value from 2048 up to its
@@ -36,9 +39,9 @@ namespace g2048 {
 class ExpectimaxPolicy : public Policy {
 public:
     ExpectimaxPolicy(const NTupleNetwork& net, int depth, double cutoff, int deep_empty = -1,
-                     int downgrade_from = -1)
+                     int downgrade_from = -1, uint32_t deep_sum = 0)
         : net_(net), depth_(depth < 1 ? 1 : depth), cutoff_(cutoff), deep_empty_(deep_empty),
-          downgrade_from_(downgrade_from) {}
+          downgrade_from_(downgrade_from), deep_sum_(deep_sum) {}
 
     // Smallest missing exponent from 11 (2048) up to the largest tile; every
     // tile above it moves down one step. Unchanged if there is no such gap.
@@ -59,7 +62,12 @@ public:
 
     int choose(Board b) override {
         cache_.clear();  // the memory of scored boards is kept for one decision only
-        const int depth = count_empty(b) <= deep_empty_ ? depth_ + 1 : depth_;
+        int depth = count_empty(b) <= deep_empty_ ? depth_ + 1 : depth_;
+        if (deep_sum_ > 0) {
+            uint32_t sum = 0;
+            for (int i = 0; i < 16; ++i) sum += tile_value(get_cell(b, i));
+            if (sum >= deep_sum_) ++depth;
+        }
         int best = -1;
         double best_total = 0.0;
         for (int d = 0; d < NUM_MOVES; ++d) {
@@ -133,6 +141,7 @@ private:
     double cutoff_;
     int deep_empty_;
     int downgrade_from_;
+    uint32_t deep_sum_;
     std::unordered_map<Board, Entry> cache_;
     uint64_t boards_scored_ = 0;
 };

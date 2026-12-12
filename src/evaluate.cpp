@@ -100,6 +100,7 @@ struct SearchSettings {
     double cutoff = 0.0001;
     int deep_empty = -1;      // -1 = off
     int downgrade_from = -1;  // -1 = off
+    uint32_t deep_sum = 0;    // 0 = off
 };
 
 std::unique_ptr<Policy> make_policy(const std::string& name, uint64_t seed, const NTupleNetwork* net,
@@ -109,7 +110,7 @@ std::unique_ptr<Policy> make_policy(const std::string& name, uint64_t seed, cons
     if (name == "greedy") return std::make_unique<GreedyPolicy>();
     if (name == "network" && net) return std::make_unique<NetworkPolicy>(*net);
     if (name == "search" && net) return std::make_unique<ExpectimaxPolicy>(*net, ss.depth, ss.cutoff, ss.deep_empty,
-                                                                         ss.downgrade_from);
+                                                                         ss.downgrade_from, ss.deep_sum);
     return nullptr;
 }
 
@@ -133,6 +134,7 @@ void usage() {
               "  --cutoff   stop exploring branches less likely than this          default 0.0001\n"
               "  --deep-empty  look one move further when this many empty cells or fewer   default off\n"
               "  --diagnose    also report how and when the games ended\n"
+              "  --deep-sum    look one move further when the tiles add up to this or more  default off\n"
               "  --downgrade   with a tile >= 2^N, tiles above a missing value move down a step  default off\n"
               "  --threads  games played at the same time               default: all CPU threads");
 }
@@ -158,6 +160,7 @@ int main(int argc, char** argv) {
         else if (a == "--diagnose") diagnose = true;
         else if (a == "--deep-empty" && has_value) ss.deep_empty = std::stoi(argv[++i]);
         else if (a == "--downgrade" && has_value) ss.downgrade_from = std::stoi(argv[++i]);
+        else if (a == "--deep-sum" && has_value) ss.deep_sum = static_cast<uint32_t>(std::stoul(argv[++i]));
         else if (a == "--threads" && has_value) threads = static_cast<unsigned>(std::max(1, std::stoi(argv[++i])));
         else { usage(); return 2; }
     }
@@ -224,7 +227,8 @@ int main(int argc, char** argv) {
     if (policy_name == "search")
         label += ", " + std::to_string(ss.depth) + " moves ahead, cutoff " + std::to_string(ss.cutoff).substr(0, 8) +
                  (ss.deep_empty >= 0 ? ", +1 move at <= " + std::to_string(ss.deep_empty) + " empty cells" : "") +
-                 (ss.downgrade_from > 0 ? ", downgrade from " + std::to_string(1u << ss.downgrade_from) : "");
+                 (ss.downgrade_from > 0 ? ", downgrade from " + std::to_string(1u << ss.downgrade_from) : "") +
+                 (ss.deep_sum > 0 ? ", +1 move when tiles add up to " + std::to_string(ss.deep_sum) + "+" : "");
     std::printf("Policy: %s   Games: %llu (seeds %llu-%llu)\n", label.c_str(),
                 static_cast<unsigned long long>(games), static_cast<unsigned long long>(first_seed),
                 static_cast<unsigned long long>(first_seed + games - 1));
