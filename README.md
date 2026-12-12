@@ -49,3 +49,9 @@ cmake --build build -j
 | Random | 1,070 | 880 | 12% | 0% |
 | Corner rule | 2,762 | 2,626 | 54% | 4% |
 | Greedy | 2,961 | 2,632 | 52% | 14% |
+
+## Best agent (1,000 unseen games, seeds 1000-1999)
+
+`weights/big_restart.bin` (4x6 network, TC learning, restarts from 16384 boards) with
+`./build/evaluate --policy search --weights weights/big_restart.bin --depth 3 --deep-empty 3`:
+mean 349,220, median 365,924; 8192 in 100% of games, 16384 in 93%, 32768 in 2%.

@@ -31,6 +31,7 @@ random player; its masked version (2,507) was still below the corner rule.
 | 2026-12-10 | big_tc | Search, 3 moves ahead, +1 move at <= 3 empty cells | 338,577 | 342,882 | 100% | 100% | 100% | 100% | 99% | 8192: 99%, 16384: 95%, **32768: 4%** (first time). Max 577,444. 816 s on 8 threads |
 | 2026-12-11 | big_tc2 | Search, 3 moves ahead, +1 move at <= 3 empty cells | 341,540 | 370,218 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 92%, 32768: 1%. Min 171,672. 930 s on 8 threads |
 | 2026-12-11 | big_restart | Search, 3 moves ahead, +1 move at <= 3 empty cells | 363,423 | 376,592 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 99%, 32768: 4%. Max 620,476 (best so far). 1027 s on 8 threads |
+| 2026-12-12 | big_restart (1,000,363 restart games) | Same, **1,000 unseen games (seeds 1000-1999)** | 349,220 | 365,924 | 100% | 100% | 100% | 100% | 100% | 8192: 100%, 16384: 93%, 32768: 2% (20 games). Min 52,196, max 624,508. 149 min on 8 threads |
 
 ## Diagnosis: how the big network's games end
 
@@ -147,3 +148,21 @@ at a mean of about 228,000. With the search, seeds 0-99:
 
 16384 from 92% to 99% is about 2.4 standard errors: probably real. The mean (+22,000,
 about 1.5 standard errors) and 32768 (1 vs 4 games) are within noise on 100 games.
+
+### Final check of big_restart.bin (1,000,363 games of TC + restarts on top of big_tc2.bin)
+
+Search 3 moves ahead, +1 at <= 3 empty cells, 1,000 unseen games (seeds 1000-1999),
+`results/big_restart_1000.csv`. Same games and search as the big.bin final check:
+
+| Network | Mean | Median | 16384 | 32768 |
+|---|---|---|---|---|
+| big.bin (0.1 -> 0.01) | 256,041 | 286,564 | 62% | 0% |
+| big_restart.bin (TC + restarts) | 349,220 (+/- 2,000) | 365,924 | 93% (+/- 0.8) | 2% (20 games) |
+
+The 99% for 16384 on seeds 0-99 (375k version) was partly luck: 93% on 1,000 games.
+
+How the 1,000 games ended (largest tile): 4096: 4, 8192: 62, 16384: 914, 32768: 20.
+Games that ended at 16384 had a median sum of tiles of 30,614: 2,154 short of the
+32,768 needed for the next tile (with big.bin: 24,540). They survived a median of 6,458
+moves after making 16384. The agent now dies at the doorstep of 32768, while chaining
+16384 + 8192 + 4096 + ... together.
